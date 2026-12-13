@@ -1,1 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Emberfall RPG</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111820;color:#eee;font-family:monospace}
+header{padding:14px;background:#202d36;border-bottom:3px solid #a66b39}
+h1{margin:0;color:#f3bd70}
+input,button{font:inherit;padding:11px;margin:5px 0;border-radius:5px;border:1px solid #71818b}
+input{background:#101820;color:white;width:100%}
+button{background:#a66b39;color:white;cursor:pointer}
+button:hover{background:#c88b50}
+button:disabled{opacity:.4;cursor:not-allowed}
+.panel{background:#202d36;padding:10px;border:1px solid #52616a;border-radius:5px;margin:7px 0}
+#auth,#menu{max-width:650px;margin:30px auto;padding:20px;background:#202d36;border:2px solid #52616a;border-radius:10px}
+#game{display:none;padding:12px;max-width:1000px;margin:auto}
+canvas{display:block;width:100%;max-width:800px;height:auto;background:#294c32;border:4px solid #a66b39;image-rendering:pixelated}
+#hud{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#players{min-height:30px}
+#log{height:100px;overflow:auto;background:#101820;padding:8px;margin-top:10px;line-height:1.6}
+#interaction{display:flex;gap:6px;flex-wrap:wrap}
+#battle,#locationMenu,#shopMenu,#inventoryMenu{
+ display:none;position:fixed;inset:0;background:#000d;
+ align-items:center;justify-content:center;padding:15px;z-index:10
+}
+.dialog{width:100%;max-width:570px;background:#101010;border:3px solid #eee;padding:20px;color:white}
+.dialog h2{text-align:center;margin-top:0}
+#battleText{min-height:65px;line-height:1.6;border:1px solid #777;padding:12px;margin:12px 0}
+.battleButtons{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.battleButtons button{background:#111;border:2px solid #eee;font-size:17px;padding:14px}
+.battleButtons button:hover{background:#393939}
+#battleStats{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.choiceList{display:grid;gap:8px}
+.choiceList button{width:100%;text-align:left;background:#252525;border:1px solid #aaa}
+.choiceList button:hover{background:#444}
+.small{font-size:12px;color:#bbb}
+#saveStatus{color:#9ce38a}
+hr{border-color:#52616a}
+</style>
+</head>
+
+<body>
+<header>
+<h1>⚔ EMBERFALL</h1>
+<small>A little world waiting to be explored.</small>
+</header>
+
+<!-- ACCOUNT SCREEN -->
+<section id="auth">
+<h2 id="authTitle">Welcome to Emberfall</h2>
+<p id="authMessage">Log in or create an account to continue.</p>
+
+<div id="loginForm">
+<input id="loginEmail" type="email" placeholder="Email address" autocomplete="email">
+<input id="loginPassword" type="password" placeholder="Password" autocomplete="current-password">
+<button onclick="login()">Log in</button>
+<button onclick="showSignup()">Create account</button>
+</div>
+
+<div id="signupForm" style="display:none">
+<input id="signupName" placeholder="Character name" maxlength="18">
+<input id="signupEmail" type="email" placeholder="Email address" autocomplete="email">
+<input id="signupPassword" type="password" placeholder="Password (at least 8 characters)" autocomplete="new-password">
+<button onclick="signup()">Create account</button>
+<button onclick="showLogin()">Back to login</button>
+</div>
+</section>
+
+<!-- SERVER MENU -->
+<section id="menu" style="display:none">
+<h2>Enter the world</h2>
+<p>Welcome, <strong id="welcomeName"></strong>!</p>
+<p id="saveStatus">Character loaded.</p>
+
+<hr>
+<h3>Create a server</h3>
+<input id="serverName" placeholder="Server name">
+<input id="createPassword" type="password" placeholder="Optional server password">
+<button onclick="createServer()">Create server</button>
+
+<hr>
+<h3>Join a server</h3>
+<input id="roomCode" placeholder="Room code">
+<input id="joinPassword" type="password" placeholder="Server password (if needed)">
+<button onclick="joinServer()">Join server</button>
+
+<p id="roomMessage"></p>
+<button onclick="logout()">Log out</button>
+</section>
+
+<!-- GAME -->
+<section id="game">
+<div id="hud">
+<div class="panel">Character: <span id="characterName"></span></div>
+<div class="panel">Area: <span id="area">Greenwood</span></div>
+<div class="panel">Level: <span id="level">1</span></div>
+<div class="panel">HP: <span id="hp">100/100</span></div>
+<div class="panel">XP: <span id="xp">0</span></div>
+<div class="panel">Coins: <span id="coins">25</span> G</div>
+<div class="panel">Server: <span id="currentRoom"></span></div>
+</div>
+
+<canvas id="world" width="800" height="500"></canvas>
+
+<div class="panel">
+<strong>Controls:</strong> WASD / Arrow keys to move. Press E near entrances and people.
+<div id="interaction">
+<button onclick="openInventory()">Inventory</button>
+<button onclick="openLocationMenu()">Travel</button>
+<button onclick="openShop()">Shop</button>
+<button onclick="saveProgress()">Save now</button>
+<button onclick="leaveServer()">Leave server</button>
+</div>
+</div>
+
+<div class="panel">
+<strong>Players online</strong>
+<div id="players">Nobody else yet.</div>
+</div>
+
+<div class="panel">
+<strong>Adventure log</strong>
+<div id="log">Welcome to Emberfall!</div>
+</div>
+</section>
+
+<!-- BATTLE -->
+<div id="battle">
+<div class="dialog">
+<h2 id="enemyName">A monster approaches!</h2>
+<div id="battleStats">
+<span id="enemyHealth">Enemy HP: 30</span>
+<span id="battleHealth">Your HP: 100/100</span>
+</div>
+<div id="battleText">* A monster blocks your path.</div>
+<div id="battleOptions" class="battleButtons">
+<button onclick="fight()">⚔ FIGHT</button>
+<button onclick="showAct()">ACT</button>
+<button onclick="showBattleItems()">ITEM</button>
+</div>
+</div>
+</div>
+
+<!-- TRAVEL -->
+<div id="locationMenu">
+<div class="dialog">
+<h2>Where would you like to go?</h2>
+<div class="choiceList">
+<button onclick="travel('Village')">🏘 Village</button>
+<button onclick="travel('Greenwood')">🌲 Greenwood</button>
+<button onclick="travel('Cave')">⛰ Crystal Cave</button>
+<button onclick="closeMenus()">Go back</button>
+</div>
+</div>
+</div>
+
+<!-- SHOP -->
+<div id="shopMenu">
+<div class="dialog">
+<h2>🏪 Village Shop</h2>
+<p>Welcome! Take a look at my supplies.</p>
+<p>Your coins: <span id="shopCoins">25</span> G</p>
+<div class="choiceList">
+<button onclick="buyItem('potion')">Healing Potion — 15 G</button>
+<button onclick="buyItem('bigPotion')">Large Potion — 35 G</button>
+<button onclick="buyItem('herb')">Forest Herb — 10 G</button>
+<button onclick="buyItem('sword')">Iron Sword — 60 G</button>
+<button onclick="closeMenus()">Leave shop</button>
+</div>
+</div>
+</div>
+
+<!-- INVENTORY -->
+<div id="inventoryMenu">
+<div class="dialog">
+<h2>🎒 Inventory</h2>
+<div id="inventoryList" class="choiceList"></div>
+<button onclick="closeMenus()">Close</button>
+</div>
+</div>
+
+<script>
+const SUPABASE_URL="https://avxiqztfhlqqjravknty.supabase.co";
+const SUPABASE_KEY="sb_publishable_Fl1LEQKWhZtAat7kCumi1g_1b8Ki0qI";
+
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+let user=null;
+let roomId=null;
+let roomCode=null;
+let channel=null;
+let syncTimer=null;
+let saveTimer=null;
+let saveInProgress=false;
+let saveAgain=false;
+
+let player={
+ name:"Adventurer",
+ x:400,y:250,
+ hp:100,maxHp:100,
+ xp:0,level:1,
+ coins:25,
+ sword:false
+};
+
+let inventory={potion:2,bigPotion:0,herb:1};
+let others={};
+let keys={};
+let inBattle=false;
+let currentEnemy=null;
+let currentArea="Greenwood";
+let menuOpen=false;
+let lastInteract=0;
+
+const canvas=document.getElementById("world");
+const ctx=canvas.getContext("2d");
+
+const areaMonsters={
+ Village:[],
+ Greenwood:[
+  {name:"Green Slime",hp:28,maxHp:28,attack:7,xp:12,coins:8,drop:"herb"},
+  {name:"Forest Goblin",hp:42,maxHp:42,attack:10,xp:20,coins:14,drop:"potion"},
+  {name:"Green Slime",hp:28,maxHp:28,attack:7,xp:12,coins:8,drop:"herb"}
+ ],
+ Cave:[
+  {name:"Cave Bat",hp:38,maxHp:38,attack:10,xp:18,coins:13,drop:"potion"},
+  {name:"Stone Golem",hp:65,maxHp:65,attack:14,xp:35,coins:25,drop:"bigPotion"},
+  {name:"Cave Bat",hp:38,maxHp:38,attack:10,xp:18,coins:13,drop:"herb"}
+ ]
+};
+
+let monsters={};
+
+function resetMonsters(area){
+ monsters[area]=(areaMonsters[area]||[]).map(m=>({...m,alive:true}));
+}
+
+function say(text){
+ const log=document.getElementById("log");
+ log.innerHTML+="<br>"+text;
+ log.scrollTop=log.scrollHeight;
+}
+
+function message(text){
+ document.getElementById("roomMessage").textContent=text;
+}
+
+function setAuthMessage(text){
+ document.getElementById("authMessage").textContent=text;
+}
+
+function showSignup(){
+ document.getElementById("loginForm").style.display="none";
+ document.getElementById("signupForm").style.display="block";
+ document.getElementById("authTitle").textContent="Create your account";
+ setAuthMessage("Choose your character name, email, and password.");
+}
+
+function showLogin(){
+ document.getElementById("signupForm").style.display="none";
+ document.getElementById("loginForm").style.display="block";
+ document.getElementById("authTitle").textContent="Welcome to Emberfall";
+ setAuthMessage("Log in to continue your adventure.");
+}
+
+function showMenu(){
+ document.getElementById("auth").style.display="none";
+ document.getElementById("game").style.display="none";
+ document.getElementById("menu").style.display="block";
+ document.getElementById("welcomeName").textContent=player.name;
+}
+
+function showAuth(){
+ document.getElementById("auth").style.display="block";
+ document.getElementById("menu").style.display="none";
+ document.getElementById("game").style.display="none";
+}
+
+async function signup(){
+ const name=document.getElementById("signupName").value.trim();
+ const email=document.getElementById("signupEmail").value.trim();
+ const password=document.getElementById("signupPassword").value;
+
+ if(!name||!email||!password){
+  setAuthMessage("Please fill in all fields.");
+  return;
+ }
+ if(password.length<8){
+  setAuthMessage("Your password must be at least 8 characters.");
+  return;
+ }
+
+ setAuthMessage("Creating account...");
+
+ const {data,error}=await db.auth.signUp({
+  email,
+  password
+ });
+
+ if(error){
+  setAuthMessage(error.message);
+  return;
+ }
+
+ if(!data.session){
+  setAuthMessage("Account created! Check your email for a verification link. Then log in.");
+  showLogin();
+  return;
+ }
+
+ user=data.user;
+ const {error:saveError}=await db.from("player_profiles").insert({
+  user_id:user.id,
+  character_name:name
+ });
+
+ if(saveError){
+  setAuthMessage("Account created, but character setup failed: "+saveError.message);
+  return;
+ }
+
+ await loadProfile();
+}
+
+async function login(){
+ const email=document.getElementById("loginEmail").value.trim();
+ const password=document.getElementById("loginPassword").value;
+
+ if(!email||!password){
+  setAuthMessage("Enter your email and password.");
+  return;
+ }
+
+ setAuthMessage("Logging in...");
+
+ const {data,error}=await db.auth.signInWithPassword({email,password});
+
+ if(error){
+  setAuthMessage(error.message);
+  return;
+ }
+
+ user=data.user;
+ await loadProfile();
+}
+
+async function loadProfile(){
+ if(!user)return;
+
+ const {data,error}=await db.from("player_profiles")
+  .select("*")
+  .eq("user_id",user.id)
+  .maybeSingle();
+
+ if(error){
+  setAuthMessage("Could not load character: "+error.message);
+  return;
+ }
+
+ if(!data){
+  const {error:createError}=await db.from("player_profiles").insert({
+   user_id:user.id,
+   character_name:"Adventurer"
+  });
+  if(createError){
+   setAuthMessage(createError.message);
+   return;
+  }
+  return loadProfile();
+ }
+
+ player.name=data.character_name;
+ player.level=data.level;
+ player.hp=data.hp;
+ player.maxHp=data.max_hp;
+ player.xp=data.xp;
+ player.coins=data.coins;
+ player.sword=data.has_sword;
+ inventory=data.inventory||{potion:2,bigPotion:0,herb:1};
+
+ updateHUD();
+ showMenu();
+ setAuthMessage("Your character is ready.");
+}
+
+async function logout(){
+ if(roomId)await leaveServer();
+ await saveProgress();
+
+ await db.auth.signOut();
+ user=null;
+ roomId=null;
+ player={
+  name:"Adventurer",x:400,y:250,hp:100,maxHp:100,
+  xp:0,level:1,coins:25,sword:false
+ };
+ inventory={potion:2,bigPotion:0,herb:1};
+
+ showLogin();
+ showAuth();
+ setAuthMessage("You have logged out.");
+}
+
+async function saveProgress(){
+ if(!user)return;
+ if(saveInProgress){
+  saveAgain=true;
+  return;
+ }
+
+ saveInProgress=true;
+ document.getElementById("saveStatus").textContent="Saving...";
+
+ const payload={
+  user_id:user.id,
+  character_name:player.name,
+  level:player.level,
+  hp:player.hp,
+  max_hp:player.maxHp,
+  xp:player.xp,
+  coins:player.coins,
+  inventory:inventory,
+  has_sword:player.sword,
+  updated_at:new Date().toISOString()
+ };
+
+ const {error}=await db.from("player_profiles").upsert(payload);
+
+ saveInProgress=false;
+
+ if(error){
+  document.getElementById("saveStatus").textContent="Save failed: "+error.message;
+  console.error(error);
+ }else{
+  document.getElementById("saveStatus").textContent="Progress saved!";
+ }
+
+ if(saveAgain){
+  saveAgain=false;
+  saveProgress();
+ }
+}
+
+function scheduleSave(){
+ if(!user)return;
+ clearTimeout(saveTimer);
+ saveTimer=setTimeout(saveProgress,1200);
+}
+
+async function createServer(){
+ if(!user)return message("Please log in first.");
+ const name=document.getElementById("serverName").value.trim()||"My Adventure";
+ const password=document.getElementById("createPassword").value;
+
+ const result=await db.rpc("create_game_room",{
+  p_name:name,p_password:password||null
+ });
+
+ if(result.error)return message(result.error.message);
+ roomId=result.data.room_id;
+ roomCode=result.data.room_code;
+ enterGame();
+}
+
+async function joinServer(){
+ if(!user)return message("Please log in first.");
+ const code=document.getElementById("roomCode").value.trim().toUpperCase();
+ const password=document.getElementById("joinPassword").value;
+
+ const result=await db.rpc("join_game_room",{
+  p_code:code,p_password:password||null
+ });
+
+ if(result.error)return message(result.error.message);
+ roomId=result.data.room_id;
+ roomCode=code;
+ enterGame();
+}
+
+async function enterGame(){
+ player.x=400;
+ player.y=250;
+
+ document.getElementById("menu").style.display="none";
+ document.getElementById("game").style.display="block";
+ document.getElementById("characterName").textContent=player.name;
+ document.getElementById("currentRoom").textContent=roomCode;
+
+ resetMonsters("Greenwood");
+ resetMonsters("Cave");
+ currentArea="Greenwood";
+ updateHUD();
+
+ say("You entered the world. Have an adventure!");
+
+ channel=db.channel("room-"+roomId)
+ .on("postgres_changes",{
+  event:"*",schema:"public",table:"game_players",
+  filter:"room_id=eq."+roomId
+ },payload=>{
+  const row=payload.new;
+  if(row&&row.user_id!==user.id)others[row.user_id]=row;
+  if(payload.eventType==="DELETE"&&payload.old.user_id)
+   delete others[payload.old.user_id];
+  updatePlayerList();
+ }).subscribe();
+
+ const existing=await db.from("game_players")
+ .select("*").eq("room_id",roomId);
+
+ if(existing.data){
+  existing.data.forEach(p=>{
+   if(p.user_id!==user.id)others[p.user_id]=p;
+  });
+  updatePlayerList();
+ }
+
+ await syncPosition();
+ syncTimer=setInterval(syncPosition,900);
+ requestAnimationFrame(loop);
+}
+
+async function syncPosition(){
+ if(!roomId||!user)return;
+
+ const {error}=await db.from("game_players").upsert({
+  room_id:roomId,
+  user_id:user.id,
+  player_name:player.name,
+  x:Math.round(player.x),
+  y:Math.round(player.y),
+  updated_at:new Date().toISOString()
+ },{onConflict:"room_id,user_id"});
+
+ if(error)console.warn("Position sync:",error.message);
+}
+
+function updatePlayerList(){
+ const names=Object.values(others).map(p=>p.player_name);
+ document.getElementById("players").textContent=
+ names.length?names.join(", "):"Nobody else yet.";
+}
+
+async function leaveServer(){
+ clearInterval(syncTimer);
+ if(channel)await db.removeChannel(channel);
+
+ if(roomId&&user){
+  await db.from("game_players").delete()
+   .eq("room_id",roomId).eq("user_id",user.id);
+ }
+
+ roomId=null;
+ channel=null;
+ others={};
+ closeMenus();
+ await saveProgress();
+
+ document.getElementById("game").style.display="none";
+ document.getElementById("menu").style.display="block";
+ document.getElementById("status")?.textContent;
+}
+
+document.addEventListener("keydown",e=>{
+ if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key))
+  e.preventDefault();
+
+ keys[e.key.toLowerCase()]=true;
+
+ if(e.key.toLowerCase()==="e"&&!e.repeat)interact();
+});
+
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+function updateHUD(){
+ document.getElementById("hp").textContent=player.hp+"/"+player.maxHp;
+ document.getElementById("xp").textContent=player.xp;
+ document.getElementById("level").textContent=player.level;
+ document.getElementById("coins").textContent=player.coins;
+ document.getElementById("shopCoins").textContent=player.coins;
+}
+
+function drawWorld(){
+ ctx.fillStyle=currentArea==="Cave"?"#292b36":"#315c37";
+ ctx.fillRect(0,0,800,500);
+
+ for(let y=0;y<500;y+=40){
+  for(let x=0;x<800;x+=40){
+   ctx.fillStyle=((x+y)/40)%2?
+    (currentArea==="Cave"?"#343744":"#386640"):
+    (currentArea==="Cave"?"#292d38":"#345e3b");
+   ctx.fillRect(x,y,40,40);
+  }
+ }
+
+ if(currentArea==="Village"){
+  ctx.fillStyle="#98794c";
+  ctx.fillRect(0,225,800,55);
+  ctx.fillRect(365,0,55,500);
+  drawHouse(80,65);
+  drawHouse(590,65);
+  drawHouse(80,350);
+  drawTree(250,120);
+  drawTree(530,370);
+  ctx.fillStyle="white";
+  ctx.fillText("SHOP",100,55);
+ }else if(currentArea==="Greenwood"){
+  ctx.fillStyle="#98794c";
+  ctx.fillRect(0,225,800,45);
+  for(let i=0;i<18;i++){
+   let x=30+(i*67)%740;
+   let y=25+(i*103)%440;
+   if(x>350&&x<440)continue;
+   if(y>210&&y<290)continue;
+   drawTree(x,y);
+  }
+ }else{
+  ctx.fillStyle="#575362";
+  ctx.fillRect(0,230,800,40);
+  for(let i=0;i<18;i++){
+   let x=30+(i*91)%740;
+   let y=30+(i*71)%420;
+   drawRock(x,y);
+  }
+  ctx.fillStyle="#8c75c9";
+  ctx.fillRect(650,100,25,25);
+ }
+
+ (monsters[currentArea]||[]).forEach(m=>{
+  if(!m.alive)return;
+  ctx.fillStyle=currentArea==="Cave"?"#a18acb":"#a9d14b";
+  ctx.fillRect(m.x-12,m.y-12,24,24);
+  ctx.fillStyle="#172019";
+  ctx.fillRect(m.x-6,m.y-5,4,4);
+  ctx.fillRect(m.x+3,m.y-5,4,4);
+ });
+
+ Object.values(others).forEach(p=>{
+  ctx.fillStyle="#55c9ed";
+  ctx.fillRect(p.x-10,p.y-10,20,20);
+  ctx.fillStyle="white";
+  ctx.font="12px monospace";
+  ctx.fillText(p.player_name||"Player",p.x-25,p.y-17);
+ });
+
+ ctx.fillStyle="#e8bd68";
+ ctx.fillRect(player.x-11,player.y-11,22,22);
+ ctx.fillStyle="#493322";
+ ctx.fillRect(player.x-6,player.y-5,4,4);
+ ctx.fillRect(player.x+3,player.y-5,4,4);
+ ctx.fillStyle="white";
+ ctx.font="12px monospace";
+ ctx.fillText(player.name,player.x-25,player.y-17);
+
+ if(currentArea==="Village"){
+  ctx.fillText("Merchant [E]",90,145);
+ }
+}
+
+function drawHouse(x,y){
+ ctx.fillStyle="#bd9861";
+ ctx.fillRect(x,y+15,75,55);
+ ctx.fillStyle="#753d2c";
+ ctx.beginPath();
+ ctx.moveTo(x-8,y+18);
+ ctx.lineTo(x+37,y-12);
+ ctx.lineTo(x+83,y+18);
+ ctx.fill();
+ ctx.fillStyle="#3c3025";
+ ctx.fillRect(x+29,y+38,18,32);
+}
+
+function drawTree(x,y){
+ ctx.fillStyle="#68482c";
+ ctx.fillRect(x-5,y,10,22);
+ ctx.fillStyle="#17442b";
+ ctx.beginPath();
+ ctx.arc(x,y-5,18,0,Math.PI*2);
+ ctx.fill();
+}
+
+function drawRock(x,y){
+ ctx.fillStyle="#626477";
+ ctx.beginPath();
+ ctx.moveTo(x-15,y+12);
+ ctx.lineTo(x-8,y-10);
+ ctx.lineTo(x+8,y-15);
+ ctx.lineTo(x+17,y+9);
+ ctx.closePath();
+ ctx.fill();
+}
+
+function update(){
+ if(inBattle||menuOpen)return;
+
+ const speed=3;
+ if(keys.w||keys.arrowup)player.y-=speed;
+ if(keys.s||keys.arrowdown)player.y+=speed;
+ if(keys.a||keys.arrowleft)player.x-=speed;
+ if(keys.d||keys.arrowright)player.x+=speed;
+
+ player.x=Math.max(12,Math.min(788,player.x));
+ player.y=Math.max(12,Math.min(488,player.y));
+
+ (monsters[currentArea]||[]).forEach(m=>{
+  if(!m.alive||inBattle)return;
+  if(Math.hypot(player.x-m.x,player.y-m.y)<25)startBattle(m);
+ });
+
+ document.getElementById("area").textContent=currentArea;
+}
+
+function loop(){
+ if(!roomId)return;
+ update();
+ drawWorld();
+ requestAnimationFrame(loop);
+}
+
+// BATTLE
+
+function startBattle(monster){
+ if(inBattle)return;
+ inBattle=true;
+ currentEnemy=monster;
+ menuOpen=true;
+ document.getElementById("battle").style.display="flex";
+ document.getElementById("enemyName").textContent=monster.name;
+ setBattleText("* "+monster.name+" blocks your path!");
+ showBattleButtons();
+}
+
+function updateBattleStats(){
+ if(!currentEnemy)return;
+ document.getElementById("enemyHealth").textContent=
+ "Enemy HP: "+Math.max(0,currentEnemy.hp)+"/"+currentEnemy.maxHp;
+ document.getElementById("battleHealth").textContent=
+ "Your HP: "+player.hp+"/"+player.maxHp;
+}
+
+function setBattleText(text){
+ document.getElementById("battleText").textContent=text;
+ updateBattleStats();
+}
+
+function showBattleButtons(){
+ document.getElementById("battleOptions").innerHTML=`
+ <button onclick="fight()">⚔ FIGHT</button>
+ <button onclick="showAct()">ACT</button>
+ <button onclick="showBattleItems()">ITEM</button>`;
+}
+
+function fight(){
+ if(!inBattle||!currentEnemy)return;
+ const damage=player.sword?18+Math.floor(Math.random()*8):
+ 10+Math.floor(Math.random()*7);
+
+ currentEnemy.hp=Math.max(0,currentEnemy.hp-damage);
+ setBattleText("* You attack! You deal "+damage+" damage.");
+
+ if(currentEnemy.hp<=0){
+  setTimeout(winBattle,500);
+  return;
+ }
+ setTimeout(enemyTurn,650);
+}
+
+function showAct(){
+ document.getElementById("battleOptions").innerHTML=`
+ <button onclick="act('talk')">Talk</button>
+ <button onclick="act('inspect')">Inspect</button>
+ <button onclick="act('joke')">Tell a joke</button>
+ <button onclick="showBattleButtons()">Back</button>`;
+ setBattleText("* What will you do?");
+}
+
+function act(type){
+ if(type==="talk"){
+  setBattleText("* You try talking to "+currentEnemy.name+". It seems confused.");
+ }else if(type==="inspect"){
+  setBattleText("* "+currentEnemy.name+" has "+currentEnemy.hp+" HP remaining.");
+ }else{
+  setBattleText("* You tell a terrible joke. "+currentEnemy.name+" looks puzzled.");
+ }
+ setTimeout(enemyTurn,850);
+}
+
+function showBattleItems(){
+ let html="";
+ if(inventory.potion>0)
+  html+=`<button onclick="useBattleItem('potion')">Healing Potion (${inventory.potion}) — Restore 30 HP</button>`;
+ if(inventory.bigPotion>0)
+  html+=`<button onclick="useBattleItem('bigPotion')">Large Potion (${inventory.bigPotion}) — Restore 60 HP</button>`;
+ if(inventory.herb>0)
+  html+=`<button onclick="useBattleItem('herb')">Forest Herb (${inventory.herb}) — Restore 15 HP</button>`;
+ if(!html)html="<p>You don't have any healing items.</p>";
+ html+=`<button onclick="showBattleButtons()">Back</button>`;
+ document.getElementById("battleOptions").innerHTML=html;
+ setBattleText("* Choose an item.");
+}
+
+function useBattleItem(item){
+ if(!inventory[item])return;
+ inventory[item]--;
+ const healing=item==="potion"?30:item==="bigPotion"?60:15;
+ const before=player.hp;
+ player.hp=Math.min(player.maxHp,player.hp+healing);
+ setBattleText("* You restored "+(player.hp-before)+" HP.");
+ updateHUD();
+ scheduleSave();
+ setTimeout(enemyTurn,650);
+}
+
+function enemyTurn(){
+ if(!inBattle||!currentEnemy)return;
+
+ const damage=Math.max(1,currentEnemy.attack+Math.floor(Math.random()*5)-2);
+ player.hp=Math.max(0,player.hp-damage);
+ updateHUD();
+ updateBattleStats();
+
+ if(player.hp<=0){
+  setBattleText("* You ran out of HP! You wake up back in the village.");
+  setTimeout(()=>{
+   player.hp=player.maxHp;
+   player.x=400;
+   player.y=250;
+   currentArea="Village";
+   finishBattle();
+   updateHUD();
+   say("You recovered in the village.");
+   scheduleSave();
+  },1200);
+  return;
+ }
+
+ setBattleText("* "+currentEnemy.name+" attacks! You lose "+damage+" HP.");
+ showBattleButtons();
+ scheduleSave();
+}
+
+function winBattle(){
+ if(!inBattle||!currentEnemy)return;
+
+ const enemy=currentEnemy;
+ enemy.alive=false;
+ player.xp+=enemy.xp;
+ player.coins+=enemy.coins;
+
+ say("Defeated "+enemy.name+"! Earned "+enemy.xp+" XP and "+enemy.coins+" coins.");
+
+ if(Math.random()<0.45&&enemy.drop){
+  inventory[enemy.drop]++;
+  say("You found an item: "+itemName(enemy.drop)+"!");
+ }
+
+ while(player.xp>=player.level*30){
+  player.xp-=player.level*30;
+  player.level++;
+  player.maxHp+=10;
+  player.hp=player.maxHp;
+  say("LEVEL UP! You are now level "+player.level+"!");
+ }
+
+ updateHUD();
+ scheduleSave();
+ setBattleText("* Victory! You defeated "+enemy.name+"!");
+ document.getElementById("battleOptions").innerHTML=
+ `<button onclick="finishBattle()">Continue</button>`;
+}
+
+function finishBattle(){
+ document.getElementById("battle").style.display="none";
+ inBattle=false;
+ menuOpen=false;
+ currentEnemy=null;
+ showBattleButtons();
+ updateHUD();
+ scheduleSave();
+}
+
+// INVENTORY
+
+function itemName(item){
+ return {
+  potion:"Healing Potion",
+  bigPotion:"Large Potion",
+  herb:"Forest Herb",
+  sword:"Iron Sword"
+ }[item]||item;
+}
+
+function openInventory(){
+ if(inBattle)return;
+ menuOpen=true;
+ document.getElementById("inventoryMenu").style.display="flex";
+
+ let html="";
+ for(const item in inventory){
+  html+=`<button onclick="useWorldItem('${item}')">${itemName(item)} — ${inventory[item]}</button>`;
+ }
+ html+=`<p>Equipment: ${player.sword?"Iron Sword":"Wooden Sword"}</p>`;
+ document.getElementById("inventoryList").innerHTML=html;
+}
+
+function useWorldItem(item){
+ if(!inventory[item])return;
+ const healing=item==="potion"?30:item==="bigPotion"?60:15;
+ if(item==="sword")return;
+
+ inventory[item]--;
+ player.hp=Math.min(player.maxHp,player.hp+healing);
+ say("Used "+itemName(item)+".");
+ updateHUD();
+ scheduleSave();
+ openInventory();
+}
+
+// SHOP
+
+function openShop(){
+ if(inBattle)return;
+ menuOpen=true;
+ document.getElementById("shopMenu").style.display="flex";
+ document.getElementById("shopCoins").textContent=player.coins;
+}
+
+function buyItem(item){
+ const prices={potion:15,bigPotion:35,herb:10,sword:60};
+ const price=prices[item];
+
+ if(player.coins<price){
+  say("You don't have enough coins.");
+  return;
+ }
+
+ if(item==="sword"&&player.sword){
+  say("You already own the Iron Sword.");
+  return;
+ }
+
+ player.coins-=price;
+ if(item==="sword")player.sword=true;
+ else inventory[item]++;
+
+ updateHUD();
+ say("Bought "+itemName(item)+"!");
+ scheduleSave();
+ openShop();
+}
+
+// LOCATIONS
+
+function openLocationMenu(){
+ if(inBattle)return;
+ menuOpen=true;
+ document.getElementById("locationMenu").style.display="flex";
+}
+
+function travel(area){
+ currentArea=area;
+ player.x=400;
+ player.y=250;
+ document.getElementById("area").textContent=area;
+ closeMenus();
+ say("You traveled to "+area+".");
+}
+
+function closeMenus(){
+ menuOpen=false;
+ document.getElementById("locationMenu").style.display="none";
+ document.getElementById("shopMenu").style.display="none";
+ document.getElementById("inventoryMenu").style.display="none";
+}
+
+function interact(){
+ if(!roomId||inBattle||menuOpen)return;
+ const now=Date.now();
+ if(now-lastInteract<300)return;
+ lastInteract=now;
+
+ if(currentArea==="Village"&&Math.hypot(player.x-125,player.y-125)<75){
+  openShop();
+  return;
+ }
+
+ if(currentArea==="Greenwood"&&player.y<65){
+  travel("Village");
+  return;
+ }
+
+ if(currentArea==="Cave"&&player.y<65){
+  travel("Greenwood");
+  return;
+ }
+
+ if(currentArea==="Greenwood"&&player.x>700&&player.y>400){
+  travel("Cave");
+  return;
+ }
+
+ if(currentArea==="Village"&&player.x>700&&player.y>400){
+  travel("Greenwood");
+  return;
+ }
+
+ say("There is nothing to interact with here.");
+}
+
+updateHUD();
+
+// Save automatically while logged in, including when not in a server.
+setInterval(()=>{
+ if(user)saveProgress();
+},30000);
+
+// Restore an existing session after a page refresh.
+async function restoreSession(){
+ const {data}=await db.auth.getSession();
+ if(data.session){
+  user=data.session.user;
+  await loadProfile();
+ }else{
+  showAuth();
+ }
+}
+
+restoreSession();
+</script>
+</body>
+</html>
