@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Emberfall RPG</title>
+<title>Emberfall</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
@@ -15,26 +15,28 @@ input,button{font:inherit;padding:11px;margin:5px 0;border-radius:5px;border:1px
 input{background:#101820;color:white;width:100%}
 button{background:#a66b39;color:white;cursor:pointer}
 button:hover{background:#c88b50}
+button:disabled{opacity:.45;cursor:not-allowed}
 .panel{background:#202d36;padding:10px;border:1px solid #52616a;border-radius:5px;margin:7px 0}
-.screen{max-width:650px;margin:30px auto;padding:20px;background:#202d36;border:2px solid #52616a;border-radius:10px}
+.screen{max-width:680px;margin:30px auto;padding:20px;background:#202d36;border:2px solid #52616a;border-radius:10px}
 #game{display:none;padding:12px;max-width:1000px;margin:auto}
 canvas{display:block;width:100%;height:auto;background:#294c32;border:4px solid #a66b39;image-rendering:pixelated}
 #hud{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
-#players{min-height:25px}
-#log{height:100px;overflow:auto;background:#101820;padding:8px;margin-top:10px;line-height:1.6}
+#players{min-height:25px;line-height:1.7}
+#log{height:110px;overflow:auto;background:#101820;padding:8px;margin-top:10px;line-height:1.6;white-space:pre-line}
 #interaction{display:flex;gap:6px;flex-wrap:wrap}
 .overlay{display:none;position:fixed;inset:0;background:#000d;align-items:center;justify-content:center;padding:15px;z-index:10}
-.dialog{width:100%;max-width:570px;background:#101010;border:3px solid #eee;padding:20px;color:white}
-.dialog h2{text-align:center}
+.dialog{width:100%;max-width:600px;max-height:90vh;overflow:auto;background:#101820;border:3px solid #d9ad73;padding:20px;color:white}
+.dialog h2{text-align:center;color:#f3bd70}
 #battleText{min-height:65px;line-height:1.6;border:1px solid #777;padding:12px;margin:12px 0}
 .battleButtons{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .battleButtons button{background:#111;border:2px solid #eee;font-size:16px;padding:14px}
-.battleButtons button:hover{background:#393939}
-#battleStats{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .choiceList{display:grid;gap:8px}
 .choiceList button{width:100%;text-align:left;background:#252525;border:1px solid #aaa}
 .small{font-size:12px;color:#bbb}
-#saveStatus{color:#9ce38a}
+.good{color:#9ce38a}
+.warning{color:#ffd27a}
+#saveStatus{overflow-wrap:anywhere}
+.storyTitle{color:#f3bd70;font-size:19px}
 </style>
 </head>
 <body>
@@ -80,7 +82,6 @@ canvas{display:block;width:100%;height:auto;background:#294c32;border:4px solid 
 <input id="roomCode" placeholder="Room code">
 <input id="joinPassword" type="password" placeholder="Server password (if needed)">
 <button onclick="joinServer()">Join server</button>
-
 <p id="roomMessage"></p>
 <button onclick="logout()">Log out</button>
 </section>
@@ -88,7 +89,7 @@ canvas{display:block;width:100%;height:auto;background:#294c32;border:4px solid 
 <section id="game">
 <div id="hud">
 <div class="panel">Character: <span id="characterName"></span></div>
-<div class="panel">Area: <span id="area">Greenwood</span></div>
+<div class="panel">Area: <span id="area">Ashenbrook</span></div>
 <div class="panel">Level: <span id="level">1</span></div>
 <div class="panel">HP: <span id="hp">100/100</span></div>
 <div class="panel">XP: <span id="xp">0</span></div>
@@ -96,10 +97,17 @@ canvas{display:block;width:100%;height:auto;background:#294c32;border:4px solid 
 <div class="panel">Server: <span id="currentRoom"></span></div>
 </div>
 
+<div class="panel">
+<strong class="storyTitle" id="chapterTitle">Chapter 1: A Strange Arrival</strong>
+<p id="storyObjective">Find out what happened in Ashenbrook.</p>
+<p id="storyReady" class="small">Waiting for party members...</p>
+<button onclick="openStory()">View story / Ready up</button>
+</div>
+
 <canvas id="world" width="800" height="500"></canvas>
 
 <div class="panel">
-<strong>Controls:</strong> WASD / Arrow keys to move. Press E near entrances and people.
+<strong>Controls:</strong> WASD / Arrow keys to move. Press E near people and entrances.
 <div id="interaction">
 <button onclick="openInventory()">Inventory</button>
 <button onclick="openLocationMenu()">Travel</button>
@@ -119,6 +127,21 @@ canvas{display:block;width:100%;height:auto;background:#294c32;border:4px solid 
 <div id="log">Welcome to Emberfall!</div>
 </div>
 </section>
+
+<div id="storyMenu" class="overlay">
+<div class="dialog">
+<h2 id="storyHeading">Chapter 1: A Strange Arrival</h2>
+<p id="storyDescription"></p>
+<div class="panel">
+<strong>Current objective</strong>
+<p id="storyTask"></p>
+<p id="storyReadyDetails" class="small"></p>
+</div>
+<p>Major story progress is shared by everyone in your server. Both players must be ready before the next objective unlocks.</p>
+<button onclick="readyForStory()">I'm ready — advance together</button>
+<button onclick="closeMenus()">Close</button>
+</div>
+</div>
 
 <div id="battle" class="overlay">
 <div class="dialog">
@@ -140,11 +163,14 @@ canvas{display:block;width:100%;height:auto;background:#294c32;border:4px solid 
 <div class="dialog">
 <h2>Where would you like to go?</h2>
 <div class="choiceList">
-<button onclick="travel('Village')">🏘 Village</button>
+<button onclick="travel('Ashenbrook')">🏘 Ashenbrook Village</button>
 <button onclick="travel('Greenwood')">🌲 Greenwood</button>
-<button onclick="travel('Cave')">⛰ Crystal Cave</button>
+<button onclick="travel('Cave')">⛰ Crystal Caverns</button>
+<button onclick="travel('Kingdom')">🏰 Forgotten Kingdom</button>
+<button onclick="travel('Citadel')">🌑 Dark Citadel</button>
 <button onclick="closeMenus()">Go back</button>
 </div>
+<p class="small">Some locations are dangerous. Explore them as your party advances.</p>
 </div>
 </div>
 
@@ -180,14 +206,23 @@ let user=null,roomId=null,roomCode=null,channel=null;
 let syncTimer=null,saveTimer=null,saveInProgress=false,saveAgain=false;
 let player={name:"Adventurer",x:400,y:250,hp:100,maxHp:100,xp:0,level:1,coins:25,sword:false};
 let inventory={potion:2,bigPotion:0,herb:1};
-let others={},keys={},inBattle=false,currentEnemy=null,currentArea="Greenwood",menuOpen=false,lastInteract=0;
-let monsters={};
+let others={},keys={},inBattle=false,currentEnemy=null,currentArea="Ashenbrook";
+let menuOpen=false,lastInteract=0,monsters={},story={chapter:1,objective:1,ready_count:0,member_count:1};
+let storyChannel=null;
 
 const canvas=document.getElementById("world");
 const ctx=canvas.getContext("2d");
 
+const chapters=[
+ {title:"Chapter 1: A Strange Arrival",desc:"You arrive in Ashenbrook, a quiet village troubled by mysterious disappearances.",objectives:["Speak to Mira in Ashenbrook.","Search Greenwood for clues.","Return to Mira with what you discovered."]},
+ {title:"Chapter 2: Whispers in the Woods",desc:"The forest is changing. Something ancient is waking beneath the trees.",objectives:["Find the strange tracks in Greenwood.","Defeat the Forest Guardian.","Discover the first Flame fragment."]},
+ {title:"Chapter 3: Beneath the Earth",desc:"An old passage leads into the Crystal Caverns, where the villagers' secret is buried.",objectives:["Find the entrance to the caverns.","Explore the crystal chamber.","Recover the second Flame fragment."]},
+ {title:"Chapter 4: The Forgotten Kingdom",desc:"The fragments point toward a kingdom erased from every map.",objectives:["Reach the ruined kingdom.","Find the forgotten throne room.","Face the kingdom's guardian."]},
+ {title:"Chapter 5: The Hollow Crown",desc:"The Hollow King has awakened. The final fragment lies in the Dark Citadel.",objectives:["Enter the Dark Citadel.","Find the source of the corruption.","Confront the Hollow King."]}
+];
+
 const areaMonsters={
- Village:[],
+ Ashenbrook:[],
  Greenwood:[
  {name:"Green Slime",hp:28,maxHp:28,attack:7,xp:12,coins:8,drop:"herb",x:180,y:140},
  {name:"Forest Goblin",hp:42,maxHp:42,attack:10,xp:20,coins:14,drop:"potion",x:600,y:160},
@@ -197,6 +232,14 @@ const areaMonsters={
  {name:"Cave Bat",hp:38,maxHp:38,attack:10,xp:18,coins:13,drop:"potion",x:180,y:150},
  {name:"Stone Golem",hp:65,maxHp:65,attack:14,xp:35,coins:25,drop:"bigPotion",x:600,y:180},
  {name:"Cave Bat",hp:38,maxHp:38,attack:10,xp:18,coins:13,drop:"herb",x:650,y:350}
+ ],
+ Kingdom:[
+ {name:"Ruined Knight",hp:75,maxHp:75,attack:16,xp:40,coins:30,drop:"bigPotion",x:200,y:150},
+ {name:"Lost Spirit",hp:55,maxHp:55,attack:13,xp:30,coins:20,drop:"herb",x:600,y:350}
+ ],
+ Citadel:[
+ {name:"Hollow Guard",hp:100,maxHp:100,attack:20,xp:55,coins:40,drop:"bigPotion",x:250,y:150},
+ {name:"Shadow Beast",hp:120,maxHp:120,attack:22,xp:70,coins:50,drop:"bigPotion",x:600,y:350}
  ]
 };
 
@@ -217,11 +260,11 @@ function showSignup(){
  document.getElementById("authTitle").textContent="Create your account";
  setAuthMessage("Choose your character name, email, and password.");
 }
-function showLogin(){
+function showLogin(messageText){
  document.getElementById("signupForm").style.display="none";
  document.getElementById("loginForm").style.display="block";
  document.getElementById("authTitle").textContent="Welcome to Emberfall";
- setAuthMessage("Log in to continue your adventure.");
+ setAuthMessage(messageText||"Log in to continue your adventure.");
 }
 function showAuth(){
  document.getElementById("auth").style.display="block";
@@ -234,7 +277,6 @@ function showMenu(){
  document.getElementById("menu").style.display="block";
  document.getElementById("welcomeName").textContent=player.name;
 }
-
 function validName(name){
  return name.length>=2&&name.length<=18;
 }
@@ -254,61 +296,39 @@ async function signup(){
  }
 
  setAuthMessage("Creating your account...");
-
  const {data,error}=await db.auth.signUp({
   email,password,
   options:{data:{character_name:name}}
  });
 
- if(error){
-  setAuthMessage(error.message);
-  return;
- }
-
- if(!data.user){
-  setAuthMessage("Account creation failed. Please try again.");
-  return;
- }
-
- // Supabase stores the chosen name in account metadata.
- // This lets the profile be created later, after email verification.
- user=data.user;
+ if(error){setAuthMessage(error.message);return;}
+ if(!data.user){setAuthMessage("Account creation failed.");return;}
 
  if(!data.session){
-  setAuthMessage("Account created! Check your email to verify it, then log in. Your character name is saved.");
-  showLogin();
+  showLogin("Account created! Check your email to verify it, then log in. Your character name has been saved.");
   return;
  }
 
- const {error:profileError}=await db.from("player_profiles").upsert({
-  user_id:user.id,
-  character_name:name
- },{onConflict:"user_id"});
+ user=data.user;
+ const {error:profileError}=await db.from("player_profiles").insert({
+  user_id:user.id,character_name:name
+ });
 
- if(profileError){
+ if(profileError && profileError.code!=="23505"){
   setAuthMessage("Account created, but character setup failed: "+profileError.message);
   return;
  }
-
  await loadProfile();
 }
 
 async function login(){
  const email=document.getElementById("loginEmail").value.trim();
  const password=document.getElementById("loginPassword").value;
-
- if(!email||!password){
-  setAuthMessage("Enter your email and password.");
-  return;
- }
+ if(!email||!password){setAuthMessage("Enter your email and password.");return;}
 
  setAuthMessage("Logging in...");
  const {data,error}=await db.auth.signInWithPassword({email,password});
- if(error){
-  setAuthMessage(error.message);
-  return;
- }
-
+ if(error){setAuthMessage(error.message);return;}
  user=data.user;
  await loadProfile();
 }
@@ -316,40 +336,55 @@ async function login(){
 async function loadProfile(){
  if(!user)return;
 
- let {data,error}=await db.from("player_profiles")
+ const {data,error}=await db.from("player_profiles")
   .select("*").eq("user_id",user.id).maybeSingle();
 
  if(error){
-  setAuthMessage("Could not load character: "+error.message);
+  showAuth();
+  setAuthMessage("Could not load character: "+error.message+" — check the player_profiles SQL and permissions.");
   return;
  }
 
+ const metadataName=(user.user_metadata?.character_name||"").trim();
+
  if(!data){
-  // Use the name chosen during registration, not Adventurer.
-  const savedName=user.user_metadata?.character_name||"Adventurer";
+  const savedName=metadataName||"Adventurer";
   const {data:newProfile,error:createError}=await db.from("player_profiles")
    .insert({user_id:user.id,character_name:savedName})
    .select().single();
 
   if(createError){
+   showAuth();
    setAuthMessage("Could not create character: "+createError.message);
    return;
   }
-  data=newProfile;
- }
+  applyProfile(newProfile);
+ }else{
+  // Repair an old default Adventurer profile using the signup name.
+  if(data.character_name==="Adventurer" && metadataName && metadataName!=="Adventurer"){
+   const {data:fixed,error:fixError}=await db.from("player_profiles")
+    .update({character_name:metadataName,updated_at:new Date().toISOString()})
+    .eq("user_id",user.id).select().single();
 
- player.name=data.character_name;
- player.level=data.level;
- player.hp=data.hp;
- player.maxHp=data.max_hp;
- player.xp=data.xp;
- player.coins=data.coins;
- player.sword=data.has_sword;
- inventory=data.inventory||{potion:2,bigPotion:0,herb:1};
+   if(!fixError && fixed)applyProfile(fixed);
+   else applyProfile(data);
+  }else applyProfile(data);
+ }
 
  updateHUD();
  showMenu();
- setAuthMessage("Welcome back, "+player.name+"!");
+ document.getElementById("saveStatus").textContent="Character loaded: "+player.name;
+}
+
+function applyProfile(data){
+ player.name=data.character_name||"Adventurer";
+ player.level=data.level||1;
+ player.hp=data.hp??100;
+ player.maxHp=data.max_hp??100;
+ player.xp=data.xp??0;
+ player.coins=data.coins??25;
+ player.sword=!!data.has_sword;
+ inventory=data.inventory||{potion:2,bigPotion:0,herb:1};
 }
 
 async function saveProgress(){
@@ -358,7 +393,7 @@ async function saveProgress(){
  saveInProgress=true;
 
  const status=document.getElementById("saveStatus");
- if(status)status.textContent="Saving...";
+ if(status)status.textContent="Saving character...";
 
  const payload={
   user_id:user.id,
@@ -373,14 +408,27 @@ async function saveProgress(){
   updated_at:new Date().toISOString()
  };
 
- const {error}=await db.from("player_profiles").upsert(payload,{onConflict:"user_id"});
+ // Update first; insert only if the profile row does not exist.
+ let result=await db.from("player_profiles")
+  .update(payload).eq("user_id",user.id).select();
+
+ if(!result.error && (!result.data || result.data.length===0)){
+  result=await db.from("player_profiles").insert(payload);
+ }
+
  saveInProgress=false;
 
- if(status)status.textContent=error?"Save failed: "+error.message:"Progress saved!";
- if(error)console.error(error);
+ if(status){
+  status.textContent=result.error
+   ?"Save failed: "+result.error.message
+   :"Progress saved!";
+  status.className=result.error?"warning":"good";
+ }
+ if(result.error)console.error("Emberfall save error:",result.error);
 
  if(saveAgain){saveAgain=false;saveProgress();}
 }
+
 function scheduleSave(){
  if(!user)return;
  clearTimeout(saveTimer);
@@ -391,12 +439,11 @@ async function logout(){
  if(roomId)await leaveServer();
  await saveProgress();
  await db.auth.signOut();
-
  user=null;
  player={name:"Adventurer",x:400,y:250,hp:100,maxHp:100,xp:0,level:1,coins:25,sword:false};
  inventory={potion:2,bigPotion:0,herb:1};
- showLogin();
  showAuth();
+ showLogin();
 }
 
 async function createServer(){
@@ -409,6 +456,7 @@ async function createServer(){
  roomCode=data.room_code;
  await enterGame();
 }
+
 async function joinServer(){
  if(!user)return;
  const code=document.getElementById("roomCode").value.trim().toUpperCase();
@@ -419,6 +467,7 @@ async function joinServer(){
  roomCode=code;
  await enterGame();
 }
+
 function message(text){
  document.getElementById("roomMessage").textContent=text;
 }
@@ -430,10 +479,24 @@ async function enterGame(){
  document.getElementById("characterName").textContent=player.name;
  document.getElementById("currentRoom").textContent=roomCode;
 
- resetMonsters("Greenwood");resetMonsters("Cave");
- currentArea="Greenwood";
+ currentArea="Ashenbrook";
+ for(const area of Object.keys(areaMonsters))resetMonsters(area);
  updateHUD();
- say("You entered the world. Have an adventure!");
+ say("You entered Emberfall, "+player.name+".");
+ await syncPosition();
+
+ // Load or create the room's shared story record.
+ const {data:existingStory,error:storyError}=await db.from("story_progress")
+  .select("*").eq("room_id",roomId).maybeSingle();
+
+ if(storyError){
+  say("Story sync error: "+storyError.message);
+ }else if(!existingStory){
+  const {error:createStoryError}=await db.from("story_progress").insert({room_id:roomId});
+  if(createStoryError)say("Could not create shared story: "+createStoryError.message);
+ }
+
+ await loadStory();
 
  channel=db.channel("room-"+roomId)
  .on("postgres_changes",{event:"*",schema:"public",table:"game_players",filter:"room_id=eq."+roomId},payload=>{
@@ -446,13 +509,82 @@ async function enterGame(){
   updatePlayerList();
  }).subscribe();
 
+ storyChannel=db.channel("story-"+roomId)
+ .on("postgres_changes",{event:"*",schema:"public",table:"story_progress",filter:"room_id=eq."+roomId},()=>{
+  loadStory();
+ }).subscribe();
+
  const {data}=await db.from("game_players").select("*").eq("room_id",roomId);
  if(data)data.forEach(p=>{if(p.user_id!==user.id)others[p.user_id]=p;});
  updatePlayerList();
- await syncPosition();
+
  clearInterval(syncTimer);
- syncTimer=setInterval(syncPosition,900);
+ syncTimer=setInterval(syncPosition,1000);
  requestAnimationFrame(loop);
+}
+
+async function loadStory(){
+ if(!roomId)return;
+ const {data,error}=await db.from("story_progress")
+  .select("*").eq("room_id",roomId).maybeSingle();
+ if(error){console.warn("Story load:",error.message);return;}
+ if(!data)return;
+ story.chapter=data.chapter;
+ story.objective=data.objective;
+ story.ready_count=(data.ready_users||[]).length;
+ const {count}=await db.from("game_players")
+  .select("*",{count:"exact",head:true}).eq("room_id",roomId);
+ story.member_count=count||1;
+ updateStoryHUD();
+}
+
+async function readyForStory(){
+ if(!roomId)return;
+ const button=document.querySelector("#storyMenu button");
+ if(button)button.disabled=true;
+
+ const {data,error}=await db.rpc("ready_story_step",{p_room_id:roomId});
+ if(button)button.disabled=false;
+
+ if(error){
+  document.getElementById("storyReadyDetails").textContent="Could not update story: "+error.message;
+  return;
+ }
+
+ story.chapter=data.chapter;
+ story.objective=data.objective;
+ story.ready_count=data.ready_count;
+ story.member_count=data.member_count;
+ updateStoryHUD();
+
+ if(data.advanced){
+  say("Your party advanced the story together!");
+  document.getElementById("storyReadyDetails").textContent="Everyone was ready! The next objective is unlocked.";
+ }else{
+  document.getElementById("storyReadyDetails").textContent=
+   "You're ready! Waiting for the other player ("+data.ready_count+"/"+data.member_count+").";
+ }
+}
+
+function updateStoryHUD(){
+ const chapter=chapters[Math.max(0,Math.min(4,story.chapter-1))];
+ const objective=chapter.objectives[Math.max(0,Math.min(2,story.objective-1))];
+ document.getElementById("chapterTitle").textContent=chapter.title;
+ document.getElementById("storyObjective").textContent=objective;
+ document.getElementById("storyReady").textContent=
+  "Party ready: "+story.ready_count+"/"+story.member_count;
+ document.getElementById("storyHeading").textContent=chapter.title;
+ document.getElementById("storyDescription").textContent=chapter.desc;
+ document.getElementById("storyTask").textContent=objective;
+ document.getElementById("storyReadyDetails").textContent=
+  story.ready_count+"/"+story.member_count+" party members ready.";
+}
+
+function openStory(){
+ if(inBattle)return;
+ menuOpen=true;
+ loadStory();
+ document.getElementById("storyMenu").style.display="flex";
 }
 
 async function syncPosition(){
@@ -461,19 +593,23 @@ async function syncPosition(){
   room_id:roomId,user_id:user.id,player_name:player.name,
   x:Math.round(player.x),y:Math.round(player.y),updated_at:new Date().toISOString()
  },{onConflict:"room_id,user_id"});
- if(error)console.warn(error.message);
+ if(error)console.warn("Position sync:",error.message);
 }
+
 function updatePlayerList(){
- const names=Object.values(others).map(p=>p.player_name);
- document.getElementById("players").textContent=names.length?names.join(", "):"Nobody else yet.";
+ const names=Object.values(others).map(p=>p.player_name||"Player");
+ document.getElementById("players").textContent=
+  names.length?names.join(", "):"Nobody else yet.";
 }
+
 async function leaveServer(){
  clearInterval(syncTimer);
  if(channel)await db.removeChannel(channel);
+ if(storyChannel)await db.removeChannel(storyChannel);
  if(roomId&&user){
   await db.from("game_players").delete().eq("room_id",roomId).eq("user_id",user.id);
  }
- roomId=null;channel=null;others={};
+ roomId=null;channel=null;storyChannel=null;others={};
  closeMenus();
  await saveProgress();
  document.getElementById("game").style.display="none";
@@ -493,21 +629,24 @@ function updateHUD(){
  document.getElementById("level").textContent=player.level;
  document.getElementById("coins").textContent=player.coins;
  document.getElementById("shopCoins").textContent=player.coins;
+ document.getElementById("characterName").textContent=player.name;
 }
+
 function drawWorld(){
- ctx.fillStyle=currentArea==="Cave"?"#292b36":"#315c37";
+ ctx.fillStyle=currentArea==="Cave"||currentArea==="Citadel"?"#292b36":
+  currentArea==="Kingdom"?"#51463d":"#315c37";
  ctx.fillRect(0,0,800,500);
 
  for(let y=0;y<500;y+=40){
   for(let x=0;x<800;x+=40){
    ctx.fillStyle=((x+y)/40)%2?
-    (currentArea==="Cave"?"#343744":"#386640"):
-    (currentArea==="Cave"?"#292d38":"#345e3b");
+    (currentArea==="Cave"||currentArea==="Citadel"?"#343744":"#386640"):
+    (currentArea==="Cave"||currentArea==="Citadel"?"#292d38":"#345e3b");
    ctx.fillRect(x,y,40,40);
   }
  }
 
- if(currentArea==="Village"){
+ if(currentArea==="Ashenbrook"){
   ctx.fillStyle="#98794c";
   ctx.fillRect(0,225,800,55);ctx.fillRect(365,0,55,500);
   drawHouse(80,65);drawHouse(590,65);drawHouse(80,350);
@@ -522,30 +661,34 @@ function drawWorld(){
    drawTree(x,y);
   }
  }else{
-  ctx.fillStyle="#575362";ctx.fillRect(0,230,800,40);
+  ctx.fillStyle=currentArea==="Citadel"?"#4c2834":"#575362";
+  ctx.fillRect(0,230,800,40);
   for(let i=0;i<18;i++)drawRock(30+(i*91)%740,30+(i*71)%420);
   ctx.fillStyle="#8c75c9";ctx.fillRect(650,100,25,25);
  }
 
  (monsters[currentArea]||[]).forEach(m=>{
   if(!m.alive)return;
-  ctx.fillStyle=currentArea==="Cave"?"#a18acb":"#a9d14b";
+  ctx.fillStyle=currentArea==="Cave"||currentArea==="Citadel"?"#a18acb":"#a9d14b";
   ctx.fillRect(m.x-12,m.y-12,24,24);
   ctx.fillStyle="#172019";
   ctx.fillRect(m.x-6,m.y-5,4,4);ctx.fillRect(m.x+3,m.y-5,4,4);
  });
+
  Object.values(others).forEach(p=>{
   ctx.fillStyle="#55c9ed";ctx.fillRect(p.x-10,p.y-10,20,20);
   ctx.fillStyle="white";ctx.font="12px monospace";
   ctx.fillText(p.player_name||"Player",p.x-25,p.y-17);
  });
+
  ctx.fillStyle="#e8bd68";ctx.fillRect(player.x-11,player.y-11,22,22);
  ctx.fillStyle="#493322";
  ctx.fillRect(player.x-6,player.y-5,4,4);ctx.fillRect(player.x+3,player.y-5,4,4);
  ctx.fillStyle="white";ctx.font="12px monospace";
  ctx.fillText(player.name,player.x-25,player.y-17);
- if(currentArea==="Village")ctx.fillText("Merchant [E]",90,145);
+ if(currentArea==="Ashenbrook")ctx.fillText("Mira / Merchant [E]",85,145);
 }
+
 function drawHouse(x,y){
  ctx.fillStyle="#bd9861";ctx.fillRect(x,y+15,75,55);
  ctx.fillStyle="#753d2c";ctx.beginPath();
@@ -560,6 +703,7 @@ function drawRock(x,y){
  ctx.fillStyle="#626477";ctx.beginPath();
  ctx.moveTo(x-15,y+12);ctx.lineTo(x-8,y-10);ctx.lineTo(x+8,y-15);ctx.lineTo(x+17,y+9);ctx.closePath();ctx.fill();
 }
+
 function update(){
  if(inBattle||menuOpen)return;
  const speed=3;
@@ -580,7 +724,7 @@ function loop(){
  update();drawWorld();requestAnimationFrame(loop);
 }
 
-// BATTLE
+// BATTLES
 function startBattle(monster){
  if(inBattle)return;
  inBattle=true;menuOpen=true;currentEnemy=monster;
@@ -591,8 +735,10 @@ function startBattle(monster){
 }
 function updateBattleStats(){
  if(!currentEnemy)return;
- document.getElementById("enemyHealth").textContent="Enemy HP: "+Math.max(0,currentEnemy.hp)+"/"+currentEnemy.maxHp;
- document.getElementById("battleHealth").textContent="Your HP: "+player.hp+"/"+player.maxHp;
+ document.getElementById("enemyHealth").textContent=
+  "Enemy HP: "+Math.max(0,currentEnemy.hp)+"/"+currentEnemy.maxHp;
+ document.getElementById("battleHealth").textContent=
+  "Your HP: "+player.hp+"/"+player.maxHp;
 }
 function setBattleText(text){
  document.getElementById("battleText").textContent=text;
@@ -649,11 +795,12 @@ function enemyTurn(){
  const damage=Math.max(1,currentEnemy.attack+Math.floor(Math.random()*5)-2);
  player.hp=Math.max(0,player.hp-damage);
  updateHUD();updateBattleStats();
+
  if(player.hp<=0){
-  setBattleText("* You wake up back in the village.");
+  setBattleText("* You wake up back in Ashenbrook.");
   setTimeout(()=>{
-   player.hp=player.maxHp;player.x=400;player.y=250;currentArea="Village";
-   finishBattle();updateHUD();say("You recovered in the village.");scheduleSave();
+   player.hp=player.maxHp;player.x=400;player.y=250;currentArea="Ashenbrook";
+   finishBattle();say("You recovered in Ashenbrook.");scheduleSave();
   },1200);
   return;
  }
@@ -666,17 +813,20 @@ function winBattle(){
  enemy.alive=false;
  player.xp+=enemy.xp;player.coins+=enemy.coins;
  say("Defeated "+enemy.name+"! Earned "+enemy.xp+" XP and "+enemy.coins+" coins.");
+
  if(Math.random()<.45&&enemy.drop){
   inventory[enemy.drop]=(inventory[enemy.drop]||0)+1;
   say("You found an item: "+itemName(enemy.drop)+"!");
  }
+
  while(player.xp>=player.level*30){
   player.xp-=player.level*30;player.level++;player.maxHp+=10;player.hp=player.maxHp;
   say("LEVEL UP! You are now level "+player.level+"!");
  }
  updateHUD();scheduleSave();
  setBattleText("* Victory! You defeated "+enemy.name+"!");
- document.getElementById("battleOptions").innerHTML=`<button onclick="finishBattle()">Continue</button>`;
+ document.getElementById("battleOptions").innerHTML=
+  `<button onclick="finishBattle()">Continue</button>`;
 }
 function finishBattle(){
  document.getElementById("battle").style.display="none";
@@ -731,7 +881,19 @@ function openLocationMenu(){
  menuOpen=true;document.getElementById("locationMenu").style.display="flex";
 }
 function travel(area){
+ const unlocked={
+  Ashenbrook:true,
+  Greenwood:story.chapter>=1,
+  Cave:story.chapter>=2,
+  Kingdom:story.chapter>=4,
+  Citadel:story.chapter>=5
+ };
+ if(!unlocked[area]){
+  say("That location is not unlocked by your party's story yet.");
+  return;
+ }
  currentArea=area;player.x=400;player.y=250;
+ if(!monsters[area]||!monsters[area].length)resetMonsters(area);
  closeMenus();say("You traveled to "+area+".");
 }
 function closeMenus(){
@@ -739,20 +901,38 @@ function closeMenus(){
  document.getElementById("locationMenu").style.display="none";
  document.getElementById("shopMenu").style.display="none";
  document.getElementById("inventoryMenu").style.display="none";
+ document.getElementById("storyMenu").style.display="none";
 }
+
 function interact(){
  if(!roomId||inBattle||menuOpen)return;
  const now=Date.now();if(now-lastInteract<300)return;lastInteract=now;
- if(currentArea==="Village"&&Math.hypot(player.x-125,player.y-125)<75){openShop();return;}
- if(currentArea==="Greenwood"&&player.y<65){travel("Village");return;}
+
+ if(currentArea==="Ashenbrook"&&Math.hypot(player.x-125,player.y-125)<100){
+  openShop();return;
+ }
+ if(currentArea==="Ashenbrook"&&Math.hypot(player.x-250,player.y-120)<100){
+  say("Mira: The Eternal Flame has shattered. Something is stirring in Greenwood.");
+  openStory();return;
+ }
+ if(currentArea==="Greenwood"&&player.y<65){travel("Ashenbrook");return;}
  if(currentArea==="Cave"&&player.y<65){travel("Greenwood");return;}
  if(currentArea==="Greenwood"&&player.x>700&&player.y>400){travel("Cave");return;}
- if(currentArea==="Village"&&player.x>700&&player.y>400){travel("Greenwood");return;}
+ if(currentArea==="Ashenbrook"&&player.x>700&&player.y>400){travel("Greenwood");return;}
+ if(currentArea==="Cave"&&player.x>700&&player.y>400){travel("Kingdom");return;}
+ if(currentArea==="Kingdom"&&player.y<65){travel("Cave");return;}
+ if(currentArea==="Kingdom"&&player.x>700&&player.y>400){travel("Citadel");return;}
+ if(currentArea==="Citadel"&&player.y<65){travel("Kingdom");return;}
+
  say("There is nothing to interact with here.");
 }
 
 updateHUD();
-setInterval(()=>{if(user)saveProgress();},30000);
+
+setInterval(()=>{
+ if(user)saveProgress();
+ if(roomId)loadStory();
+},30000);
 
 async function restoreSession(){
  const {data,error}=await db.auth.getSession();
