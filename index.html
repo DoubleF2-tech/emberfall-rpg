@@ -1,0 +1,356 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Emberfall RPG</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111820;color:#eee;font-family:monospace}
+header{padding:14px;background:#202d36;border-bottom:3px solid #a66b39}
+h1{margin:0;color:#f3bd70}
+#menu{max-width:650px;margin:30px auto;padding:20px;background:#202d36;border:2px solid #52616a;border-radius:10px}
+input,button{font:inherit;padding:11px;margin:5px 0;border-radius:5px;border:1px solid #71818b}
+input{background:#101820;color:white;width:100%}
+button{background:#a66b39;color:white;cursor:pointer}
+button:hover{background:#c88b50}
+#game{display:none;padding:12px;max-width:1000px;margin:auto}
+canvas{display:block;width:100%;max-width:800px;height:auto;background:#294c32;border:4px solid #a66b39;image-rendering:pixelated}
+#hud{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}
+.panel{background:#202d36;padding:10px;border:1px solid #52616a;border-radius:5px}
+#players{min-height:35px}
+#log{height:110px;overflow:auto;background:#101820;padding:8px;margin-top:10px}
+</style>
+</head>
+<body>
+<header><h1>⚔ EMBERFALL</h1><small>A little world waiting to be explored.</small></header>
+
+<section id="menu">
+<h2>Enter the world</h2>
+<p id="status">Connecting...</p>
+<input id="playerName" placeholder="Your character name" maxlength="18">
+<hr>
+<h3>Create a server</h3>
+<input id="serverName" placeholder="Server name">
+<input id="createPassword" type="password" placeholder="Optional server password">
+<button onclick="createServer()">Create server</button>
+<hr>
+<h3>Join a server</h3>
+<input id="roomCode" placeholder="Room code">
+<input id="joinPassword" type="password" placeholder="Server password (if needed)">
+<button onclick="joinServer()">Join server</button>
+<p id="roomMessage"></p>
+</section>
+
+<section id="game">
+<div id="hud">
+<div class="panel">Character: <span id="characterName"></span></div>
+<div class="panel">Area: <span id="area">Greenwood</span></div>
+<div class="panel">Level: <span id="level">1</span></div>
+<div class="panel">HP: <span id="hp">100</span></div>
+<div class="panel">XP: <span id="xp">0</span></div>
+<div class="panel">Server: <span id="currentRoom"></span></div>
+</div>
+<canvas id="world" width="800" height="500"></canvas>
+<div class="panel">
+<strong>Controls:</strong> WASD / Arrow keys to move. Walk into monsters to battle.
+<button onclick="leaveServer()">Leave server</button>
+</div>
+<div class="panel"><strong>Players online</strong><div id="players">Nobody else yet.</div></div>
+<div class="panel"><strong>Adventure log</strong><div id="log">Welcome to Emberfall!</div></div>
+</section>
+
+<script>
+const SUPABASE_URL = "https://avxiqztfhlqqjravknty.supabase.co";
+const SUPABASE_KEY = "sb_publishable_Fl1LEQKWhZtAat7kCumi1g_1b8Ki0qI";
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let user = null;
+let roomId = null;
+let roomCode = null;
+let channel = null;
+let syncTimer = null;
+let player = {
+  name:"Adventurer", x:400, y:250, hp:100, xp:0, level:1
+};
+let others = {};
+let monsters = [
+  {x:220,y:170,hp:30,alive:true},
+  {x:550,y:330,hp:30,alive:true},
+  {x:650,y:120,hp:30,alive:true}
+];
+let keys = {};
+let lastSync = 0;
+
+const canvas = document.getElementById("world");
+const ctx = canvas.getContext("2d");
+
+function say(message){
+  const log = document.getElementById("log");
+  log.innerHTML += "<br>" + message;
+  log.scrollTop = log.scrollHeight;
+}
+
+function message(text){
+  document.getElementById("roomMessage").textContent = text;
+}
+
+async function initialize(){
+  const {data,error} = await db.auth.signInAnonymously();
+  if(error){
+    document.getElementById("status").textContent =
+      "Sign-in failed: " + error.message;
+    return;
+  }
+  user = data.user;
+  document.getElementById("status").textContent = "Connected! Create or join a server.";
+}
+
+initialize();
+
+async function createServer(){
+  if(!user) return message("Still connecting. Try again in a moment.");
+  const name = document.getElementById("serverName").value.trim() || "My Adventure";
+  const password = document.getElementById("createPassword").value;
+  const result = await db.rpc("create_game_room", {
+    p_name:name,
+    p_password:password || null
+  });
+
+  if(result.error) return message(result.error.message);
+  roomId = result.data.room_id;
+  roomCode = result.data.room_code;
+  enterGame();
+}
+
+async function joinServer(){
+  if(!user) return message("Still connecting. Try again in a moment.");
+  const code = document.getElementById("roomCode").value.trim().toUpperCase();
+  const password = document.getElementById("joinPassword").value;
+
+  const result = await db.rpc("join_game_room", {
+    p_code:code,
+    p_password:password || null
+  });
+
+  if(result.error) return message(result.error.message);
+  roomId = result.data.room_id;
+  roomCode = code;
+  enterGame();
+}
+
+async function enterGame(){
+  player.name = document.getElementById("playerName").value.trim() || "Adventurer";
+  player.x = 400;
+  player.y = 250;
+
+  document.getElementById("menu").style.display = "none";
+  document.getElementById("game").style.display = "block";
+  document.getElementById("characterName").textContent = player.name;
+  document.getElementById("currentRoom").textContent = roomCode;
+
+  say("You entered the world. Have an adventure!");
+
+  channel = db.channel("room-" + roomId)
+    .on("postgres_changes", {
+      event:"*",
+      schema:"public",
+      table:"game_players",
+      filter:"room_id=eq." + roomId
+    }, payload => {
+      const row = payload.new;
+      if(row && row.user_id !== user.id){
+        others[row.user_id] = row;
+      }
+      if(payload.eventType === "DELETE" && payload.old.user_id){
+        delete others[payload.old.user_id];
+      }
+      updatePlayerList();
+    })
+    .subscribe();
+
+  await syncPosition();
+  syncTimer = setInterval(syncPosition, 900);
+  requestAnimationFrame(loop);
+}
+
+async function syncPosition(){
+  if(!roomId || !user) return;
+  const {error} = await db.from("game_players").upsert({
+    room_id:roomId,
+    user_id:user.id,
+    player_name:player.name,
+    x:Math.round(player.x),
+    y:Math.round(player.y),
+    updated_at:new Date().toISOString()
+  }, {onConflict:"room_id,user_id"});
+
+  if(error) console.warn("Position sync:",error.message);
+}
+
+function updatePlayerList(){
+  const names = Object.values(others).map(p => p.player_name);
+  document.getElementById("players").textContent =
+    names.length ? names.join(", ") : "Nobody else yet.";
+}
+
+async function leaveServer(){
+  clearInterval(syncTimer);
+  if(channel) await db.removeChannel(channel);
+  if(roomId && user){
+    await db.from("game_players")
+      .delete()
+      .eq("room_id",roomId)
+      .eq("user_id",user.id);
+  }
+  roomId = null;
+  channel = null;
+  others = {};
+  document.getElementById("game").style.display = "none";
+  document.getElementById("menu").style.display = "block";
+  document.getElementById("status").textContent = "You left the server.";
+}
+
+document.addEventListener("keydown",e=>{
+  if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
+  keys[e.key.toLowerCase()] = true;
+});
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()] = false);
+
+function drawWorld(){
+  ctx.fillStyle = "#315c37";
+  ctx.fillRect(0,0,800,500);
+
+  // Grass pattern
+  for(let y=0;y<500;y+=40){
+    for(let x=0;x<800;x+=40){
+      ctx.fillStyle = ((x+y)/40)%2 ? "#386640" : "#345e3b";
+      ctx.fillRect(x,y,40,40);
+    }
+  }
+
+  // Village path
+  ctx.fillStyle = "#98794c";
+  ctx.fillRect(0,225,800,55);
+  ctx.fillRect(365,0,55,500);
+
+  // Village houses
+  drawHouse(80,65);
+  drawHouse(590,65);
+  drawHouse(80,350);
+
+  // Forest trees
+  for(let i=0;i<12;i++){
+    let x = 30 + (i*67)%740;
+    let y = 25 + (i*103)%440;
+    if(x>350 && x<440) continue;
+    if(y>210 && y<290) continue;
+    drawTree(x,y);
+  }
+
+  // Cave entrance
+  ctx.fillStyle="#171c20";
+  ctx.beginPath();
+  ctx.arc(730,430,35,Math.PI,0);
+  ctx.fill();
+  ctx.fillStyle="#b7a17b";
+  ctx.font="14px monospace";
+  ctx.fillText("CAVE",700,475);
+
+  // Monsters
+  monsters.forEach(m=>{
+    if(!m.alive) return;
+    ctx.fillStyle="#a9d14b";
+    ctx.fillRect(m.x-12,m.y-12,24,24);
+    ctx.fillStyle="#172019";
+    ctx.fillRect(m.x-6,m.y-5,4,4);
+    ctx.fillRect(m.x+3,m.y-5,4,4);
+  });
+
+  // Other players
+  Object.values(others).forEach(p=>{
+    ctx.fillStyle="#55c9ed";
+    ctx.fillRect(p.x-10,p.y-10,20,20);
+    ctx.fillStyle="white";
+    ctx.font="12px monospace";
+    ctx.fillText(p.player_name || "Player",p.x-25,p.y-17);
+  });
+
+  // Local player
+  ctx.fillStyle="#e8bd68";
+  ctx.fillRect(player.x-11,player.y-11,22,22);
+  ctx.fillStyle="#493322";
+  ctx.fillRect(player.x-6,player.y-5,4,4);
+  ctx.fillRect(player.x+3,player.y-5,4,4);
+  ctx.fillStyle="white";
+  ctx.font="12px monospace";
+  ctx.fillText(player.name,player.x-25,player.y-17);
+}
+
+function drawHouse(x,y){
+  ctx.fillStyle="#bd9861";
+  ctx.fillRect(x,y+15,75,55);
+  ctx.fillStyle="#753d2c";
+  ctx.beginPath();
+  ctx.moveTo(x-8,y+18);
+  ctx.lineTo(x+37,y-12);
+  ctx.lineTo(x+83,y+18);
+  ctx.fill();
+  ctx.fillStyle="#3c3025";
+  ctx.fillRect(x+29,y+38,18,32);
+}
+
+function drawTree(x,y){
+  ctx.fillStyle="#68482c";
+  ctx.fillRect(x-5,y,10,22);
+  ctx.fillStyle="#17442b";
+  ctx.beginPath();
+  ctx.arc(x,y-5,18,0,Math.PI*2);
+  ctx.fill();
+}
+
+function update(){
+  const speed = 3;
+  if(keys.w || keys.arrowup) player.y -= speed;
+  if(keys.s || keys.arrowdown) player.y += speed;
+  if(keys.a || keys.arrowleft) player.x -= speed;
+  if(keys.d || keys.arrowright) player.x += speed;
+
+  player.x = Math.max(12,Math.min(788,player.x));
+  player.y = Math.max(12,Math.min(488,player.y));
+
+  monsters.forEach(m=>{
+    if(!m.alive) return;
+    const distance = Math.hypot(player.x-m.x,player.y-m.y);
+    if(distance<25){
+      m.alive = false;
+      player.xp += 10;
+      say("You defeated a slime! +10 XP");
+      if(player.xp >= player.level*30){
+        player.xp = 0;
+        player.level++;
+        say("Level up! You are now level " + player.level + ".");
+      }
+      document.getElementById("xp").textContent = player.xp;
+      document.getElementById("level").textContent = player.level;
+    }
+  });
+
+  document.getElementById("area").textContent =
+    player.x > 680 && player.y > 390 ? "Cave Entrance" :
+    player.y > 300 ? "Southern Greenwood" :
+    player.x < 180 ? "Village" : "Greenwood";
+}
+
+function loop(){
+  if(!roomId) return;
+  update();
+  drawWorld();
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
